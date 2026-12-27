@@ -368,6 +368,55 @@ test('duplicating a run preserves the latest saved image choice without editing 
   assert.equal((await service.duplicateRun(analysisId, runId)).imageModel, 'pending');
 });
 
+test('duplicates remain editable and buildable after a canvas choice fails draft validation', async t => {
+  const { service, store, request } = await fixture(t);
+  const { analysis: { id: analysisId } } = await service.analyzeReference({ storyText });
+  const source = await service.buildWorkflow({ analysisId, imageModel: 'image-a', imageProviderId: 'provider-a' });
+  const { projectId, canvasId, runId } = source;
+  const draft = (await service.getSession(analysisId, runId)).draft!;
+  const canvas = await store.getCanvas(projectId, canvasId);
+  const editor = canvas.nodes.find(n => n.id === 'adapt-editor')!;
+  for (const [imageModel, imageProviderId] of [
+    ['Custom Model', 'provider-b'], ['test+v2', 'provider-b'], ['image-b', 'x'.repeat(257)],
+  ]) {
+    const choice = { imageModel, imageProviderId, imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 1 };
+    editor.data.adaptProduction = { ...editor.data.adaptProduction!, ...choice };
+    await store.updateCanvas(projectId, canvasId, { nodes: canvas.nodes });
+    assert.equal((await request(analysisId + '/draft', { ...draft, ...choice }, 'PATCH')).status, 400);
+    const duplicate = await request(`${analysisId}/runs/${runId}/duplicate`, {});
+    assert.equal(duplicate.status, 201);
+    const { draft: copy } = await duplicate.json() as { draft: AdaptDraft };
+    const edit = await request(analysisId + '/draft', { ...copy, adaptedTitle: 'Edited' }, 'PATCH');
+    assert.equal(edit.status, 200);
+    const { draft: edited } = await edit.json() as { draft: AdaptDraft };
+    assert.equal(edited.imageModel, draft.imageModel);
+    assert.equal(edited.imageProviderId, draft.imageProviderId);
+    assert.equal(edited.imageChoiceUpdatedAt, draft.imageChoiceUpdatedAt);
+    const build = await request('build-workflow', { analysisId, runId: copy.runId, draft: edited });
+    assert.equal(build.status, 201);
+  }
+});
+
+test('duplicating an intact draft tolerates damaged workflow or project metadata', async t => {
+  const { service, store, dir } = await fixture(t);
+  const { analysis: { id: analysisId } } = await service.analyzeReference({ storyText });
+  const source = await service.buildWorkflow({ analysisId, imageModel: 'image-a', imageProviderId: 'provider-a' });
+  const runId = source.runId!;
+  const draft = (await service.getSession(analysisId, runId)).draft!;
+  const project = await store.getProject(source.projectId);
+  const workflowFile = path.join(dir, analysisId, 'runs', runId, 'workflow.json');
+  const projectFile = path.join(project.rootDir, 'project.json');
+  for (const [file, contents] of [[workflowFile, '{'], [projectFile, '{'], [projectFile, '{}']]) {
+    const original = await readFile(file);
+    await writeFile(file, contents);
+    const copy = await service.duplicateRun(analysisId, runId);
+    assert.equal(copy.imageModel, draft.imageModel);
+    assert.equal(copy.imageProviderId, draft.imageProviderId);
+    assert.equal(await readFile(file, 'utf8'), contents);
+    await writeFile(file, original);
+  }
+});
+
 test('concurrent builds fork a bound run and snapshot failures propagate', async t => {
   const { service, store } = await fixture(t);
   const { analysis } = await service.analyzeReference({ storyText });

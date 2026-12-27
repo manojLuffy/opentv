@@ -12,7 +12,8 @@ import { editedLines, lineProblem } from '../../shared/scene-dialogue.ts';
 import { parseScenes, scenePrompt } from './scene-plan.ts';
 import { reviewScript } from './script-review.ts';
 import { configureProduction, editedPortraitRisk, hasLiveCast, LIVE_ACTION_STYLE, liveGenre, preferDirectScene, recommendScriptVideo } from '../../shared/adapt-production.ts';
-import { workflowWithCanvasSettings } from './workflow-settings.ts';
+import { draftForDuplicate, workflowWithCanvasSettings } from './workflow-settings.ts';
+import { ProjectSchemaError } from '../projects/schema.ts';
 import { supportsTimedTakes, draftTimingDirection, MAX_EPISODE_SEC, MAX_SHOT_SEC, planShotTiming, runtimeSec, episodeLimitWarning, shootingDurations } from '../../shared/adapt-timing.ts';
 import { ADAPT_BEAT_STAGES } from '../../shared/remake-types.ts';
 import { castVoices } from '../../shared/speech-voices.ts';
@@ -695,17 +696,12 @@ export class AdaptService {
     const dir = this.runDir(analysis.id, runId);
     const draft = await optionalJson<AdaptDraft>(path.join(dir, 'draft.json'));
     if (!draft) throw new RemakeError(404, 'NOT_FOUND', 'Adaptation run not found.');
-    const { imageChoicePendingSync, ...copy } = draft;
-    const workflow = await workflowWithCanvasSettings(this.store, await this.liveWorkflow(dir));
-    // Step 3 saves the canvas before syncing the draft. As on reopen, an
-    // undated pending choice must not be replaced by an older canvas.
-    const pendingWithoutTime = draft.imageModel && imageChoicePendingSync && draft.imageChoiceUpdatedAt === undefined;
-    if (!pendingWithoutTime && workflow?.imageModel && workflow.imageChoiceUpdatedAt !== undefined &&
-        workflow.imageChoiceUpdatedAt > (draft.imageChoiceUpdatedAt ?? 0)) {
-      copy.imageModel = workflow.imageModel;
-      copy.imageProviderId = workflow.imageProviderId;
-      copy.imageChoiceUpdatedAt = workflow.imageChoiceUpdatedAt;
-    }
+    // The draft can still be copied when the optional workflow or project metadata is corrupt.
+    const workflow = await this.liveWorkflow(dir).catch(error => {
+      if (error instanceof SyntaxError || error instanceof ProjectSchemaError) return null;
+      throw error;
+    });
+    const copy = draftForDuplicate(draft, await workflowWithCanvasSettings(this.store, workflow));
     return this.persistDraft(analysis, newRunId(), copy);
   }
 

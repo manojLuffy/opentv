@@ -1,6 +1,22 @@
 import { readProduction } from '../../shared/adapt-production.ts';
-import type { AdaptWorkflowResult } from '../../shared/remake-types.ts';
+import type { AdaptDraft, AdaptWorkflowResult } from '../../shared/remake-types.ts';
 import type { ProjectStore } from '../projects/store.ts';
+import { draftImageChoice } from './adapt-input.ts';
+
+export function draftForDuplicate(draft: AdaptDraft, workflow: AdaptWorkflowResult | null): AdaptDraft {
+  const { imageChoicePendingSync, ...copy } = draft;
+  // As on reopen, an undated pending choice may be newer than the canvas.
+  if (draft.imageModel && imageChoicePendingSync && draft.imageChoiceUpdatedAt === undefined) return copy;
+  // Step 3 saves the canvas before the draft. Custom canvas model IDs can fail draft validation.
+  const choice = draftImageChoice.safeParse(workflow).data;
+  if (choice?.imageModel && choice.imageChoiceUpdatedAt !== undefined &&
+      choice.imageChoiceUpdatedAt > (draft.imageChoiceUpdatedAt ?? 0)) {
+    copy.imageModel = choice.imageModel;
+    copy.imageProviderId = choice.imageProviderId;
+    copy.imageChoiceUpdatedAt = choice.imageChoiceUpdatedAt;
+  }
+  return copy;
+}
 
 export async function workflowWithCanvasSettings(store: ProjectStore, workflow: AdaptWorkflowResult | null) {
   if (!workflow?.projectId || !workflow.canvasId) return workflow;
