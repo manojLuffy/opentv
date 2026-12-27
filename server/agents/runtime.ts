@@ -90,7 +90,7 @@ import {
   prepareAudioModelUpdate,
   reconcileAudioNodeModelUpdate,
 } from '../projects/account-models.ts';
-import { RUNTIME_SESSIONS, SESSION_DIRECTORIES } from '../projects/session-files.ts';
+import { parseStoredSession, RUNTIME_SESSIONS, SESSION_DIRECTORIES } from '../projects/session-files.ts';
 import { TemplateStore } from '../projects/templates.ts';
 import { getSkillStore, SkillStore } from '../skills/store.ts';
 import type { ChatMessage, ChatToolDefinition } from '../providers/atlascloud.ts';
@@ -1404,7 +1404,7 @@ export class AgentRuntime {
       try {
         const file = path.join(root, dir, `${id}.json`);
         const raw = await readFile(file, 'utf8');
-        const session = JSON.parse(raw) as AgentSession;
+        const session = parseStoredSession(raw);
         if (session?.id !== id || !Array.isArray(session.messages)) continue;
         // A linked or imported folder may have been assigned a different ID.
         session.projectId = projectId;
