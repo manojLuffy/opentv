@@ -516,7 +516,7 @@ test('a missing or unreadable target canvas rejects the draft before it reaches 
 });
 
 test('hosted and standalone Studio requests keep MCP bound to the listening server', { timeout: 10_000 }, async t => {
-  const { server, providers, projectId, session, canvasId } = await fixture(t);
+  const { server, providers, projectId, canvasId } = await fixture(t);
   const { url } = await server.listen(0, '127.0.0.1');
   const root = '/projects/' + projectId + '/agent/sessions/';
   const post = (path: string, content: string) => server.app.request(path, {
@@ -527,6 +527,8 @@ test('hosted and standalone Studio requests keep MCP bound to the listening serv
   const runtime = server.agentRuntime as unknown as { runLocalCliTurn: typeof server.agentRuntime['runLocalCliTurn'] };
   const cli = t.mock.method(runtime, 'runLocalCliTurn', async () => {});
   for (const prefix of ['/api', '/api/opentv']) {
+    // Reusing a session would let the next /messages call drain the previous prefix's queued message.
+    const session = await server.agentRuntime.createSession(projectId, { agentId: 'opentv-native', modelId: 'test' });
     const base = prefix + root;
     assert.equal((await post(base + session.id + '/messages?wait=1', 'hello')).status, 200);
     const next = await server.agentRuntime.createSession(projectId, { agentId: 'codex', canvasId });
