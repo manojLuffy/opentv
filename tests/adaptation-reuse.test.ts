@@ -317,46 +317,60 @@ test('URL and upload share verified content, keep the clip range, and remove eve
 });
 
 test('duplicating a run preserves the latest saved image choice without editing the source', async t => {
-  const { service, store } = await fixture(t);
+  const { service, store, request, dir } = await fixture(t);
   const { analysis } = await service.analyzeReference({ storyText });
   const analysisId = analysis.id;
-  const source = await service.buildWorkflow({ analysisId, imageModel: 'image-a', imageProviderId: 'provider-a' });
+  const first = await service.draftScript({ analysisId });
+  first.characters[0].photoUrl = `/api/remake/adapt/${analysisId}/media/cast.png`;
+  await writeFile(path.join(dir, analysisId, 'cast.png'), 'original portrait');
+  const source = await service.buildWorkflow({ analysisId, draft: first, imageModel: 'image-a', imageProviderId: 'provider-a' });
   const { projectId, canvasId } = source;
   const runId = source.runId!;
-  const draft = (await service.getSession(analysisId, runId)).draft!;
+  let draft = (await service.getSession(analysisId, runId)).draft!;
   const canvas = await store.getCanvas(projectId, canvasId);
   const editor = canvas.nodes.find(n => n.id === 'adapt-editor')!;
+  const portrait = canvas.nodes.find(n => n.type === 'image' && n.data.outputAssets?.length)?.data.outputAssets?.[0];
+  assert.ok(portrait);
+  const asset = path.join((await store.getProject(projectId)).rootDir, portrait.relativePath);
+  let updatedAt = source.imageChoiceUpdatedAt!;
   for (const [imageModel, imageProviderId] of [
     ['image-a', 'provider-b'], ['image-b', 'provider-c'], ['image-c', undefined],
   ] as const) {
-    const choice = { imageModel, imageProviderId, imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 1 };
+    const choice = { imageModel, imageProviderId, imageChoiceUpdatedAt: ++updatedAt };
     editor.data.adaptProduction = { ...editor.data.adaptProduction!, ...choice };
     await store.updateCanvas(projectId, canvasId, { nodes: canvas.nodes });
     const before = await store.getCanvas(projectId, canvasId);
     const original = await service.getSession(analysisId, runId);
     assert.equal(original.workflow?.imageModel, imageModel);
     assert.equal(original.workflow?.imageProviderId, imageProviderId);
-    // The canvas save succeeded but the draft PATCH never reached disk.
-    const copy = await service.duplicateRun(analysisId, runId);
-    assert.equal(copy.imageChoiceUpdatedAt, choice.imageChoiceUpdatedAt);
-    const built = await service.buildWorkflow({ analysisId, runId: copy.runId });
-    assert.notEqual(built.projectId, projectId);
-    assert.equal(built.imageModel, imageModel);
-    assert.equal(built.imageProviderId, imageProviderId);
-    assert.deepEqual(await store.getCanvas(projectId, canvasId), before);
-    assert.deepEqual((await service.getSession(analysisId, runId)).draft, draft);
-    assert.deepEqual((await service.getSession(analysisId, runId)).workflow, original.workflow);
+    // Duplicate once while the draft is stale, then again after a successful PATCH.
+    const checkCopy = async (expectedDraft: AdaptDraft) => {
+      const copy = await service.duplicateRun(analysisId, runId);
+      assert.equal(copy.imageChoiceUpdatedAt, choice.imageChoiceUpdatedAt);
+      assert.equal(copy.imageModel, imageModel);
+      assert.equal(copy.imageProviderId, imageProviderId);
+      const built = await service.buildWorkflow({ analysisId, runId: copy.runId });
+      assert.notEqual(built.projectId, projectId);
+      assert.equal(built.imageModel, imageModel);
+      assert.equal(built.imageProviderId, imageProviderId);
+      assert.deepEqual(await store.getCanvas(projectId, canvasId), before);
+      const after = await service.getSession(analysisId, runId);
+      assert.deepEqual(after.draft, expectedDraft);
+      assert.deepEqual(after.workflow, original.workflow);
+      assert.equal(await readFile(asset, 'utf8'), 'original portrait');
+    };
+    await checkCopy(draft);
+    const saved = await request(analysisId + '/draft', { ...draft, ...choice }, 'PATCH');
+    assert.equal(saved.status, 200);
+    draft = (await saved.json() as { draft: AdaptDraft }).draft;
+    assert.equal(draft.imageChoiceUpdatedAt, choice.imageChoiceUpdatedAt);
+    assert.equal(draft.imageModel, imageModel);
+    assert.equal(draft.imageProviderId, imageProviderId);
+    await checkCopy(draft);
   }
-  // A successful draft PATCH already has the canvas selection.
-  await service.saveDraft(analysisId, {
-    ...draft, imageModel: 'image-c', imageProviderId: undefined, imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 1,
-  });
-  const synced = await service.duplicateRun(analysisId, runId);
-  assert.equal(synced.imageModel, 'image-c');
-  assert.equal(synced.imageProviderId, undefined);
   await service.saveDraft(analysisId, {
     ...draft, imageModel: 'image-d', imageProviderId: 'provider-d',
-    imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 2, imageChoicePendingSync: true,
+    imageChoiceUpdatedAt: updatedAt + 1, imageChoicePendingSync: true,
   });
   const newer = await service.duplicateRun(analysisId, runId);
   assert.equal(newer.imageModel, 'image-d');
