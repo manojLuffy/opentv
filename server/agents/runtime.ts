@@ -4331,10 +4331,10 @@ ${choiceHint}
     }
   }
 
-  async enqueueMessage(
-    projectId: string, sessionId: string, input: SendAgentMessageInput,
-  ): Promise<AgentSession> {
-    return this.withSessionEdit(projectId, sessionId, key => this.enqueueInput(projectId, key, input));
+  async enqueueMessage(projectId: string, sessionId: string, input: SendAgentMessageInput): Promise<AgentSession> {
+    const key = runKey(projectId, sanitizeId(sessionId));
+    if (this.funding.consumeCancelHold(key, input.requestId)) throw new AgentTurnNotSavedError('Could not queue the message.');
+    return this.withSessionEdit(projectId, sessionId, id => this.enqueueInput(projectId, id, input));
   }
 
   private async enqueueInput(
