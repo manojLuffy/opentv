@@ -316,6 +316,58 @@ test('URL and upload share verified content, keep the clip range, and remove eve
   assert.equal((await readdir(dir)).length, 3);
 });
 
+test('duplicating a run preserves the latest saved image choice without editing the source', async t => {
+  const { service, store } = await fixture(t);
+  const { analysis } = await service.analyzeReference({ storyText });
+  const analysisId = analysis.id;
+  const source = await service.buildWorkflow({ analysisId, imageModel: 'image-a', imageProviderId: 'provider-a' });
+  const { projectId, canvasId } = source;
+  const runId = source.runId!;
+  const draft = (await service.getSession(analysisId, runId)).draft!;
+  const canvas = await store.getCanvas(projectId, canvasId);
+  const editor = canvas.nodes.find(n => n.id === 'adapt-editor')!;
+  for (const [imageModel, imageProviderId] of [
+    ['image-a', 'provider-b'], ['image-b', 'provider-c'], ['image-c', undefined],
+  ] as const) {
+    const choice = { imageModel, imageProviderId, imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 1 };
+    editor.data.adaptProduction = { ...editor.data.adaptProduction!, ...choice };
+    await store.updateCanvas(projectId, canvasId, { nodes: canvas.nodes });
+    const before = await store.getCanvas(projectId, canvasId);
+    const original = await service.getSession(analysisId, runId);
+    assert.equal(original.workflow?.imageModel, imageModel);
+    assert.equal(original.workflow?.imageProviderId, imageProviderId);
+    // The canvas save succeeded but the draft PATCH never reached disk.
+    const copy = await service.duplicateRun(analysisId, runId);
+    assert.equal(copy.imageChoiceUpdatedAt, choice.imageChoiceUpdatedAt);
+    const built = await service.buildWorkflow({ analysisId, runId: copy.runId });
+    assert.notEqual(built.projectId, projectId);
+    assert.equal(built.imageModel, imageModel);
+    assert.equal(built.imageProviderId, imageProviderId);
+    assert.deepEqual(await store.getCanvas(projectId, canvasId), before);
+    assert.deepEqual((await service.getSession(analysisId, runId)).draft, draft);
+    assert.deepEqual((await service.getSession(analysisId, runId)).workflow, original.workflow);
+  }
+  // A successful draft PATCH already has the canvas selection.
+  await service.saveDraft(analysisId, {
+    ...draft, imageModel: 'image-c', imageProviderId: undefined, imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 1,
+  });
+  const synced = await service.duplicateRun(analysisId, runId);
+  assert.equal(synced.imageModel, 'image-c');
+  assert.equal(synced.imageProviderId, undefined);
+  await service.saveDraft(analysisId, {
+    ...draft, imageModel: 'image-d', imageProviderId: 'provider-d',
+    imageChoiceUpdatedAt: source.imageChoiceUpdatedAt! + 2, imageChoicePendingSync: true,
+  });
+  const newer = await service.duplicateRun(analysisId, runId);
+  assert.equal(newer.imageModel, 'image-d');
+  assert.equal(newer.imageProviderId, 'provider-d');
+  assert.equal(newer.imageChoicePendingSync, undefined);
+  await service.saveDraft(analysisId, {
+    ...draft, imageModel: 'pending', imageChoiceUpdatedAt: undefined, imageChoicePendingSync: true,
+  });
+  assert.equal((await service.duplicateRun(analysisId, runId)).imageModel, 'pending');
+});
+
 test('concurrent builds fork a bound run and snapshot failures propagate', async t => {
   const { service, store } = await fixture(t);
   const { analysis } = await service.analyzeReference({ storyText });
