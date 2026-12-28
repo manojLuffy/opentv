@@ -51,6 +51,7 @@ function isDownloadFailure(line: string) {
 // Keep the match narrow so titles like "Missing the last train" remain prose.
 export function isHttpErrorDetail(detail: string) {
   return /^(?:missing(?: (?:file|clip|output|video|resource))?|expired|unavailable|denied)$/i.test(detail)
+    || /^(?:version mismatch|(?:file|clip|output|video|resource) (?:already exists|no longer available|expired|deleted))$/i.test(detail)
     || /^(?:retry[- ]after\b|request[- ]id[:=]|https?:\/\/|\/)/i.test(detail);
 }
 

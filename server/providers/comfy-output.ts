@@ -352,9 +352,9 @@ function isFailureHeading(text: string, field: 'status' | 'prompt' | 'output' = 
   if (field === 'status' && /^(?:(?:fail(?:ed|ure)?|error|cancelled|canceled|timeout|timed out|aborted)$|[45]\d\d\b)/i.test(text)) return true;
   // Bare dimensions such as 480 and 512 are valid settings. Keep explicit HTTP and error headings below.
   if (/^[45]\d\d$/.test(text)) return Object.hasOwn(STATUS_CODES, text);
-  // In a named prompt a dash can introduce a subtitle. Check its full text
-  // before splitting on colons so nested transport errors remain visible.
-  const title = field === 'prompt' && /^[45]\d\d\s+(\S.*?)\s[-\u2013\u2014]\s(.+)$/.exec(text);
+  // Only unnumbered "Conflict" and "Gone" titles allow a colon. Check the subtitle for nested errors.
+  const title = field === 'prompt' && (/^[45]\d\d\s+(\S.*?)\s[-\u2013\u2014]\s(.+)$/.exec(text)
+    ?? /^(Conflict|Gone):\s+(\S.*)$/i.exec(text));
   if (title && httpErrors.has(title[1].trim().toLowerCase())) {
     const detail = title[2].trim();
     return isHttpErrorDetail(detail) || isFailureHeading(detail, 'status');

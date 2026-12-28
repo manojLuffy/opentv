@@ -522,6 +522,7 @@ for (const engine of ['comfyui', 'freevideo']) {
     const { files, clips, save, previous, read, reset } = await videoBatch(t, engine);
     const counts = ['nb_frames', 'nb_read_frames', 'nb_read_packets'];
     const prompts = ['...', 'Not Found on a billboard', 'Access denied on a neon sign',
+      'Conflict: two soldiers face each other', 'Gone: a short film',
       'CanceledError: canceled on a monitor', 'AxiosError: stream has been aborted on a sign',
       'AxiosError: timeout of 1000ms exceeded on a placard', 'HTTP 404 on a billboard',
       'HTTP 404 Not Found on a poster', 'HTTP 500 error on a monitor',
@@ -561,6 +562,10 @@ for (const engine of ['comfyui', 'freevideo']) {
     const { files, save, previous, read, reset } = await videoBatch(t, engine);
     await reset();
     for (const text of ['HTTP 404', 'HTTP 404 Not Found', 'HTTP 500 error', 'HTTP 502: failed',
+      'Conflict', 'Gone:', '409 Conflict: version mismatch', 'HTTP 410 Gone: a short film',
+      'Conflict: request-id: 123', 'Gone: /clips/take.mp4', 'Gone: File not found',
+      'Conflict: HTTP 409', 'Gone: Failed to download video',
+      'Conflict: version mismatch', 'Conflict: file already exists', 'Gone: resource no longer available',
       'HTTP 404 - File not found', 'HTTP 404 Not Found on this server.', 'HTTP/1.1 503 Service Unavailable',
       'HTTP 500 Internal Server Error (expired)', 'HTTP 404 Not Found - file missing',
       'HTTP 404 Not Found — missing clip', 'HTTP 403 Forbidden – access denied',
