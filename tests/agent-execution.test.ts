@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { CanvasRevisionConflictError, ProjectStore } from '../server/projects/store.ts';
 import { TurnGuard } from '../server/agents/turn-guard.ts';
+import { AgentRuntime } from '../server/agents/runtime.ts';
 import { extractProjectEntities } from '../server/projects/entities.ts';
 import { MissingProviderCredentialsError } from '../server/providers/errors.ts';
 import { LinkError } from '../server/providers/link.ts';
@@ -183,6 +184,67 @@ for (const [initial, next] of [
     }
   });
 }
+
+test('script characters with reused IDs resolve to their own descriptions after reopening', async t => {
+  const { root, ids, store, providers } = await setup(t);
+  const mira = { id: 'c1', name: 'Mira', description: 'Pilot' };
+  await store.updateProject(ids[0], { entities: [
+    { ...mira, kind: 'character', visualPrompt: 'Flight suit', refNodeId: 'a', refAssetPath: 'mira.png' },
+  ] });
+  const characters = [
+    { id: 'c1', name: 'Sam', description: 'Navigator' },
+    { id: 'c1', name: 'Alex', description: 'Mechanic' },
+  ];
+  providers.generateText = async () => ({ text: JSON.stringify({ characters, shots: [] }), model: 'text' });
+  const result = await extractProjectEntities(store, providers, ids[0], { text: 'Sam and Alex', createCharacterNodes: true });
+  const reopened = new ProjectStore(root);
+  const runtime = new AgentRuntime({ projectStore: reopened, providers: new ProviderService(path.join(root, 'config.json')) });
+  const saved = (await reopened.getProject(ids[0])).entities!;
+  assert.deepEqual(saved, result.entities);
+  assert.equal(saved[0].id, mira.id);
+  assert.equal(saved[0].refAssetPath, 'mira.png');
+  assert.equal(saved[0].refNodeId, 'a');
+  for (const [index, character] of [mira, ...characters].entries()) {
+    const { id } = saved[index];
+    const mention = { kind: 'entity' as const, id, label: character.name, value: id };
+    const { contextLines } = await runtime.resolveMentions(...ids, '', [mention]);
+    assert.equal(contextLines.length, 1);
+    assert.ok(contextLines[0].includes(character.description), contextLines[0]);
+  }
+  assert.equal(new Set(saved.map(e => e.id)).size, 3);
+  assert.deepEqual(saved.slice(1).map(e => e.refNodeId), result.createdNodes.map(n => n.id));
+  const together = await runtime.resolveMentions(...ids, saved.map(e => `@entity:${e.id}`).join(' '));
+  assert.equal(together.contextLines.length, 3);
+  assert.ok(together.contextLines.every((line, i) => line.includes(saved[i].description)));
+
+  providers.generateText = async () => ({ text: JSON.stringify({ entities: [
+    { ...mira, id: 'other', description: 'Captain' }, { ...characters[0], id: 'changed' },
+  ] }), model: 'text' });
+  const again = await extractProjectEntities(reopened, providers, ids[0], { text: 'Mira and Sam', createCharacterNodes: true });
+  assert.deepEqual(again.createdNodes, []);
+  assert.equal(again.entities[0].description, 'Captain');
+  for (const [index, before] of saved.entries()) {
+    const after = again.entities[index];
+    assert.equal(after.id, before.id);
+    assert.equal(after.refNodeId, before.refNodeId);
+    assert.equal(after.refAssetPath, before.refAssetPath);
+  }
+});
+
+test('the first new entity keeps an unused provider ID when the same response repeats it', async t => {
+  const { ids, store, providers } = await setup(t);
+  const entities = [
+    { id: 'same', name: 'Sam' }, { id: 'same', name: 'Alex' },
+    { id: 'same', name: 'Station', kind: 'scene' }, { id: 'prop1', name: 'Map', kind: 'prop' },
+  ];
+  providers.generateText = async () => ({ text: JSON.stringify(entities), model: 'text' });
+  const result = await extractProjectEntities(store, providers, ids[0], { text: 'Sam and Alex at the station' });
+  const saved = (await store.getProject(ids[0])).entities!;
+  assert.equal(saved[0].id, 'same');
+  assert.equal(saved[3].id, 'prop1');
+  assert.equal(new Set(saved.map(e => e.id)).size, 4);
+  assert.deepEqual(result.entities, saved);
+});
 
 test('an unavailable extractor cannot persist an invented character or scene', async t => {
   const { ids, store, providers } = await setup(t);

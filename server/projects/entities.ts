@@ -250,6 +250,7 @@ ${sourceText}
 
   // Merge with existing entities by name (preserving existing refAssetPath / refNodeId if present)
   const merged = [...(project.entities ?? [])];
+  const usedIds = new Set(merged.map(e => e.id));
   const characters: StoryEntity[] = [];
   for (const ent of extracted) {
     const idx = merged.findIndex(
@@ -264,6 +265,9 @@ ${sourceText}
         refNodeId: merged[idx].refNodeId,
       };
     } else {
+      // Script providers can reuse a character ID across scripts or within one response.
+      while (usedIds.has(ent.id)) ent.id = `ent-${randomUUID().slice(0, 6)}`;
+      usedIds.add(ent.id);
       merged.push(ent);
     }
     // Preserve earlier casts without creating sheets or presets for unrelated scripts.
