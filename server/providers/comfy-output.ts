@@ -270,6 +270,7 @@ async function probeOutputKind(buffer: Buffer, signal?: AbortSignal) {
 
 const httpErrors = new Set(Object.entries(STATUS_CODES).flatMap(([code, reason]) =>
   Number(code) >= 400 && reason ? [reason.toLowerCase()] : []));
+const sceneTitle = /^(Conflict|Gone):\s+(\S.*)$/i;
 
 function hasReportedError(value: unknown) {
   if (Array.isArray(value)) return value.length > 0;
@@ -311,7 +312,11 @@ function isMetadata(value: unknown, depth = 0, prompt = false): boolean {
   if (value === null || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value) && !isFailureHeading(String(value));
   return (Array.isArray(value) ? value : [value]).every(entry => {
-    if (typeof entry === 'string') return !entry.trim() || isDocumentText(entry.trim(), prompt);
+    // Array entries retain strict HTTP checks except for the two title prefixes.
+    if (typeof entry === 'string') {
+      const text = entry.trim();
+      return !text || isDocumentText(text, prompt && (!Array.isArray(value) || sceneTitle.test(text)));
+    }
     if (entry?.success === false || entry?.ok === false) return false;
     // FastAPI uses a list of field diagnostics instead of a single error string.
     if (Array.isArray(entry?.detail) && entry.detail.some((issue: unknown) =>
@@ -344,20 +349,18 @@ function isFailureHeading(text: string, field: 'status' | 'prompt' | 'output' = 
   // Python and Node prefix the same file error differently. Inspect the
   // diagnostic before splitting on the colon that introduces the path.
   if (/^(?:\[errno \d+\]\s+|E[A-Z]+:\s*)(?:no such file or directory|permission denied|not a directory|is a directory)\b/i.test(text)) return true;
-  // Only a named prompt may describe a sign starting with an HTTP status.
-  // Keep bare codes and protocol status lines strict, and check the full reason below.
+  // Only a named prompt may describe a sign starting with an HTTP status and a reason.
   const promptStatus = field === 'prompt' && /^http\s+[45]\d\d\s+\S/i.test(text);
   if (promptStatus) text = text.replace(/^http\s+/i, '');
   else if (/^http(?:\/[\d.]+)?\s+[45]\d\d\b/i.test(text)) return true;
   if (field === 'status' && /^(?:(?:fail(?:ed|ure)?|error|cancelled|canceled|timeout|timed out|aborted)$|[45]\d\d\b)/i.test(text)) return true;
   // Bare dimensions such as 480 and 512 are valid settings. Keep explicit HTTP and error headings below.
   if (/^[45]\d\d$/.test(text)) return Object.hasOwn(STATUS_CODES, text);
-  // Only unnumbered "Conflict" and "Gone" titles allow a colon. Check the subtitle for nested errors.
-  const title = field === 'prompt' && (/^[45]\d\d\s+(\S.*?)\s[-\u2013\u2014]\s(.+)$/.exec(text)
-    ?? /^(Conflict|Gone):\s+(\S.*)$/i.exec(text));
+  const scene = field === 'prompt' && sceneTitle.exec(text);
+  const title = field === 'prompt' && (scene || /^[45]\d\d\s+(\S.*?)\s[-\u2013\u2014]\s(.+)$/.exec(text));
   if (title && httpErrors.has(title[1].trim().toLowerCase())) {
     const detail = title[2].trim();
-    return isHttpErrorDetail(detail) || isFailureHeading(detail, 'status');
+    return isHttpErrorDetail(detail, !!scene) || isFailureHeading(detail, 'status');
   }
   const heading = text.split(':', 1)[0].trim().toLowerCase();
   const message = heading.replace(/^error\s+/, '');

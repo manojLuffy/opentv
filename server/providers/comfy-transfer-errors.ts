@@ -49,11 +49,18 @@ function isDownloadFailure(line: string) {
 
 // Details that only indicate a failure when attached to an HTTP error.
 // Keep the match narrow so titles like "Missing the last train" remain prose.
-export function isHttpErrorDetail(detail: string) {
-  return /^(?:missing(?: (?:file|clip|output|video|resource))?|expired|unavailable|denied)$/i.test(detail)
-    || /^version mismatch\b/i.test(detail)
-    || /^(?:the )?(?:file|clip|output|video|resource) (?:already exists|does not exist|(?:(?:is|was|has been) )?(?:not found|no longer available|expired|deleted))\b/i.test(detail)
-    || /^(?:retry[- ]after\b|request[- ]id[:=]|["']?(?:https?:\/\/|(?:[a-z]:|\.{1,2})?[\\/]))/i.test(detail);
+export function isHttpErrorDetail(detail: string, unnumbered: boolean) {
+  if (/^(?:missing(?: (?:file|clip|output|video|resource))?|expired|unavailable|denied)$/i.test(detail)
+    || /^(?:retry[- ]after\b|request[- ]id[:=]|https?:\/\/|\/)/i.test(detail)) return true;
+  // Only Conflict: and Gone: need the broader checks for diagnostics with
+  // trailing filenames. Numbered captions can quote these phrases as prose.
+  if (!unnumbered) return false;
+  detail = detail.replace(/\s+/g, ' ');
+  return /^version mismatch\b/i.test(detail)
+    || /^missing (?:file|clip|output|video|resource)\b/i.test(detail)
+    || /^file (?:["'][^"']+["']|\S+) (?:already )?exists\b/i.test(detail)
+    || /^(?:the )?(?:file|clip|output|video|resource) (?:(?:already )?exists|does not exist|(?:(?:is|was|has been) )?(?:not found|no longer available|expired|deleted))\b/i.test(detail)
+    || /^["']?(?:https?:\/\/|(?:[a-z]:|\.{1,2})?[\\/])/i.test(detail);
 }
 
 // HTTP clients can include a URL in the diagnostic. Check the structured

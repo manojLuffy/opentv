@@ -529,6 +529,11 @@ for (const engine of ['comfyui', 'freevideo']) {
       'Conflict: file already exists: /clips/take.mp4',
       'Conflict: file already exists at /clips/take.mp4',
       'Gone: resource is no longer available',
+      'Gone: missing file: /clips/take.mp4', 'Gone: Missing file "take.mp4"',
+      'Conflict: File exists: /clips/take.mp4', 'Conflict: file exists',
+      'Gone: missing clip C:\\clips\\take 2.mp4', 'Gone: missing file take.mp4',
+      'Conflict: File exists at /clips/take.mp4', 'Gone: missing output: ./take.mp4',
+      'Conflict: File "take 2.mp4" already exists', 'Conflict: File\texists: ./take.mp4',
       'Gone: file not found at C:\\clips\\take.mp4',
       'Gone: C:\\clips\\take.mp4', 'Gone: "/clips/take 2.mp4"',
       'Conflict: version mismatch (expected v2)', 'Conflict: version mismatch: expected v2, got v1',
@@ -540,6 +545,22 @@ for (const engine of ['comfyui', 'freevideo']) {
       ]) {
         files[1] = { filename, header, status: 200, clip: Buffer.from(body) };
         await assert.rejects(save(), { code: 'LOCAL_OUTPUT_INVALID' }, message);
+        assert.deepEqual(await read(), clips);
+      }
+    }
+    // Only the two scene headings get an exception in arrays, even beside a valid title.
+    for (const entries of [
+      ['Gone: a short film', 'HTTP 503 Backend fetch failed'],
+      ['HTTP 503 Backend fetch failed'], ['HTTP 500 Something went wrong'],
+      ['HTTP 500 Something went wrong', 'Conflict: two soldiers face each other'],
+      ['  HTTP 503 Backend fetch failed  ', 'Gone: a short film'],
+      ['Gone: a short film', { message: 'HTTP 503 Backend fetch failed' }],
+      ['Conflict: two soldiers face each other', { response: { detail: 'Gone: a short film' } }],
+    ]) {
+      const body = JSON.stringify(entries);
+      for (const [filename, header] of [['prompt.json', 'application/json'], ['positive_prompt', 'text/plain']]) {
+        files[1] = { filename, header, status: 200, clip: Buffer.from(body) };
+        await assert.rejects(save(), { code: 'LOCAL_OUTPUT_INVALID' }, body);
         assert.deepEqual(await read(), clips);
       }
     }
@@ -557,6 +578,7 @@ for (const engine of ['comfyui', 'freevideo']) {
       'CanceledError: canceled on a monitor', 'AxiosError: stream has been aborted on a sign',
       'AxiosError: timeout of 1000ms exceeded on a placard', 'HTTP 404 on a billboard',
       'HTTP 404 Not Found on a poster', 'HTTP 500 error on a monitor',
+      'HTTP 404 Not Found - File not found on a poster',
       'HTTP 404 Not Found — a short film', 'HTTP 503 Service Unavailable – last train home',
       'HTTP 404 Not Found — Missing the last train', 'HTTP 403 Forbidden - 失落的城市', 'HTTP 500 Internal Server Error — a story in two parts',
       'AxiosError: maxContentLength size of 32 exceeded on a monitor', 'SocketError: other side closed on a sign'];
