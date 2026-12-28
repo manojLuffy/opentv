@@ -518,6 +518,40 @@ for (const engine of ['comfyui', 'freevideo']) {
     }
   });
 
+  it(engine + ' never compacts a retry around an ambiguous prompt heading', async t => {
+    const { files, clips, save, read } = await videoBatch(t, engine);
+    await save();
+    assert.deepEqual(await read(), clips);
+    const retry = files.map((file, i) => ({ ...file, clip: clip(i + 7) }));
+    files.splice(0, files.length, ...retry);
+    for (const slot of [0, 1, 2]) {
+      for (const message of [
+        "Gone: The requested item couldn't be found", "Gone: The requested video can't be found.",
+        'Gone: The remote host closed the connection.', 'Conflict: An upload already in progress',
+        'Gone: The requested video can’t be found', 'Conflict: two batches pending',
+        'Gone: the download expired at midnight', 'Conflict: two uploads face a conflict',
+        'Gone: a previously unseen condition', 'Conflict: the other job won',
+        'Gone: a short film could not be retrieved', 'Conflict: two soldiers face each other\nretry later',
+      ]) {
+        for (const [filename, header, body] of [
+          ['prompt', 'text/plain', message],
+          ['negative_prompt.txt', 'application/octet-stream', JSON.stringify(message)],
+          ['positive_prompt.json', 'application/json', JSON.stringify(['Gone: a short film', message])],
+        ]) {
+          files[slot] = { filename, header, status: 200, clip: Buffer.from(body) };
+          await assert.rejects(save(), { code: 'LOCAL_OUTPUT_INVALID' }, body);
+          assert.deepEqual(await read(), clips);
+        }
+      }
+      files[slot] = { ...retry[slot], status: 502 };
+      await assert.rejects(save(), /HTTP 502/);
+      assert.deepEqual(await read(), clips);
+      files[slot] = retry[slot];
+    }
+    await save();
+    assert.deepEqual(await read(), retry.map(file => file.clip));
+  });
+
   it(engine + ' preserves saved clips on prompt diagnostics during a retry', async t => {
     const { files, clips, save, read } = await videoBatch(t, engine);
     await save();
@@ -559,13 +593,13 @@ for (const engine of ['comfyui', 'freevideo']) {
         assert.deepEqual(await read(), clips);
       }
     }
-    // Only the two scene headings get an exception in arrays, even beside a valid title.
     for (const entries of [
       ['Gone: a short film', 'HTTP 503 Backend fetch failed'],
       ['HTTP 503 Backend fetch failed'], ['HTTP 500 Something went wrong'],
       ['HTTP 500 Something went wrong', 'Conflict: two soldiers face each other'],
       ['  HTTP 503 Backend fetch failed  ', 'Gone: a short film'],
       ['Gone: a short film', { message: 'HTTP 503 Backend fetch failed' }],
+      ['Gone: a short film', ['Conflict: An upload already in progress']], [['HTTP 503 Backend fetch failed']],
       ['Conflict: two soldiers face each other', { response: { detail: 'Gone: a short film' } }],
     ]) {
       const body = JSON.stringify(entries);
@@ -603,6 +637,7 @@ for (const engine of ['comfyui', 'freevideo']) {
       ['nb_frames', '5e2', 'application/json'], ['nb_read_frames', '500.0', 'application/json'],
       ['prompt', '{"code":"ERR_BAD_RESPONSE","seed":500}', 'application/json'],
       ['prompt.json', '["Conflict: two soldiers face each other","Gone: a short film"]', 'application/json'],
+      ['prompt.json', '[["Gone: a silent movie"],["Conflict: two rivals meet each other"]]', 'application/json'],
     ]) {
       await reset();
       files[1] = { filename, header, clip: Buffer.from(value) };

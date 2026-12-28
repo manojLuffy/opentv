@@ -312,6 +312,7 @@ function isMetadata(value: unknown, depth = 0, prompt = false): boolean {
   if (typeof value === 'number') return Number.isFinite(value) && !isFailureHeading(String(value));
   const field = !prompt ? 'output' : Array.isArray(value) ? 'promptEntry' : 'prompt';
   return (Array.isArray(value) ? value : [value]).every(entry => {
+    if (Array.isArray(entry)) return isMetadata(entry, depth + 1, prompt);
     if (typeof entry === 'string') return !entry.trim() || isDocumentText(entry.trim(), field);
     if (entry?.success === false || entry?.ok === false) return false;
     // FastAPI uses a list of field diagnostics instead of a single error string.
@@ -345,8 +346,7 @@ function isFailureHeading(text: string, field: 'status' | 'prompt' | 'output' = 
   // Python and Node prefix the same file error differently. Inspect the
   // diagnostic before splitting on the colon that introduces the path.
   if (/^(?:\[errno \d+\]\s+|E[A-Z]+:\s*)(?:no such file or directory|permission denied|not a directory|is a directory)\b/i.test(text)) return true;
-  // Only a named prompt may describe a sign starting with an HTTP status.
-  // Keep bare codes and protocol status lines strict, and check the full reason below.
+  // Only standalone named prompts may describe a sign starting with an HTTP status and a reason.
   const promptStatus = field === 'prompt' && /^http\s+[45]\d\d\s+\S/i.test(text);
   if (promptStatus) text = text.replace(/^http\s+/i, '');
   else if (/^http(?:\/[\d.]+)?\s+[45]\d\d\b/i.test(text)) return true;

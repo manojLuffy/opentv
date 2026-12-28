@@ -54,21 +54,23 @@ export function isHttpErrorDetail(detail: string) {
     || /^(?:retry[- ]after\b|request[- ]id[:=]|https?:\/\/|\/)/i.test(detail);
 }
 
-// Skipping a failed download shifts every later clip. Only admit simple
-// single-line scene descriptions, never a heading followed by arbitrary detail.
+// A named prompt and a failed clip can have identical headers. Skipping a
+// download renumbers later clips. Only recognize complete scene captions.
+// Anything ambiguous falls through to the usual HTTP reason-phrase check.
+const sceneCaptions = [
+  /^(?:a|an|the) (?:(?:short|silent|animated|documentary|feature) )?(?:film|movie|portrait|scene)$/,
+  /^(?:a|an|the) \p{L}+ (?:explorer|travell?er|hero|stranger|soldier|artist)$/u,
+  /^(?:a|an|the) (?:\p{L}+ )?(?:station|city|village|street|forest|beach|harbou?r) at (?:dawn|dusk|sunrise|sunset|night|midnight)$/u,
+  /^"[\p{L} ]+" on (?:a|the) (?:poster|sign|billboard|screen)$/u,
+];
+
 export function isScenePrompt(text: string) {
   const title = /^(?:Conflict|Gone):[ \t]+(\S.*)$/i.exec(text);
   if (!title) return false;
-  const detail = title[1];
-  // Require a phrase introduced by an article or a count. Exclude paths,
-  // codes, nested headings and other structured details before reading words.
-  if (!/^["']?(?:a|an|the|one|two|three|four|five|six|seven|eight|nine|ten) +\p{L}/iu.test(detail)) return false;
-  if (!/^[\p{L}\p{M} "'’-]+[.!?]?$/u.test(detail) || isTransferFailure(detail)) return false;
-  // A status sentence ("the operation was aborted") or a technical subject
-  // ("the download link expired") is ambiguous even without an error code.
-  if (/\b(?:is|are|was|were|has|have|had|been|cannot|could|must|not|no longer)\b/i.test(detail)) return false;
-  if (/\b(?:files?|paths?|director(?:y|ies)|resources?|outputs?|downloads?|urls?|links?|tokens?|requests?|responses?|versions?|server|http|errors?|operations?)\b/i.test(detail)) return false;
-  return !/\b(?:failed|failure|expired|denied|missing|unavailable|deleted|removed|exists?|invalid|conflict|mismatch|timed out|aborted|cancell?ed)\b/i.test(detail);
+  const caption = title[1].toLowerCase().replace(/ +/g, ' ').replace(/[.!?]$/, '');
+  if (sceneCaptions.some(pattern => pattern.test(caption))) return true;
+  const group = /^(?:two|three|four|several) (?:soldiers|friends|rivals|strangers|people|children|travell?ers) (.+)$/.exec(caption);
+  return !!group && /^(?:face|watch|follow|approach|meet|chase) (?:each other|one another|(?:a|an|the) \p{L}+)$/u.test(group[1]);
 }
 
 // HTTP clients can include a URL in the diagnostic. Check the structured
