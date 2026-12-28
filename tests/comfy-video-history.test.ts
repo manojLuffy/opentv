@@ -518,11 +518,42 @@ for (const engine of ['comfyui', 'freevideo']) {
     }
   });
 
+  it(engine + ' preserves saved clips on prompt diagnostics during a retry', async t => {
+    const { files, clips, save, read } = await videoBatch(t, engine);
+    await save();
+    assert.deepEqual(await read(), clips);
+    const original = files[1];
+    files[0] = { ...files[0], clip: clip(7) };
+    files[2] = { ...files[2], clip: clip(9) };
+    for (const message of [
+      'Conflict: file already exists: /clips/take.mp4',
+      'Conflict: file already exists at /clips/take.mp4',
+      'Gone: resource is no longer available',
+      'Gone: file not found at C:\\clips\\take.mp4',
+      'Gone: C:\\clips\\take.mp4', 'Gone: "/clips/take 2.mp4"',
+      'Conflict: version mismatch (expected v2)', 'Conflict: version mismatch: expected v2, got v1',
+    ]) {
+      for (const [filename, header, body] of [
+        ['prompt', 'text/plain', message],
+        ['negative_prompt.json', 'application/json', JSON.stringify(message)],
+        ['prompt.json', 'application/json', JSON.stringify(['Gone: a short film', message])],
+      ]) {
+        files[1] = { filename, header, status: 200, clip: Buffer.from(body) };
+        await assert.rejects(save(), { code: 'LOCAL_OUTPUT_INVALID' }, message);
+        assert.deepEqual(await read(), clips);
+      }
+    }
+    files[1] = { ...original, clip: clip(8) };
+    await save();
+    assert.deepEqual(await read(), [7, 8, 9].map(clip));
+  });
+
   it(engine + ' keeps scene descriptions and JSON stream counts outside video slots', async t => {
     const { files, clips, save, previous, read, reset } = await videoBatch(t, engine);
     const counts = ['nb_frames', 'nb_read_frames', 'nb_read_packets'];
     const prompts = ['...', 'Not Found on a billboard', 'Access denied on a neon sign',
       'Conflict: two soldiers face each other', 'Gone: a short film',
+      'Gone: the resourceful explorer', 'Conflict: "two sides" on a poster',
       'CanceledError: canceled on a monitor', 'AxiosError: stream has been aborted on a sign',
       'AxiosError: timeout of 1000ms exceeded on a placard', 'HTTP 404 on a billboard',
       'HTTP 404 Not Found on a poster', 'HTTP 500 error on a monitor',
@@ -537,6 +568,7 @@ for (const engine of ['comfyui', 'freevideo']) {
         [name + '.json', '"500"', 'application/octet-stream']]),
       ['nb_frames', '5e2', 'application/json'], ['nb_read_frames', '500.0', 'application/json'],
       ['prompt', '{"code":"ERR_BAD_RESPONSE","seed":500}', 'application/json'],
+      ['prompt.json', '["Conflict: two soldiers face each other","Gone: a short film"]', 'application/json'],
     ]) {
       await reset();
       files[1] = { filename, header, clip: Buffer.from(value) };

@@ -304,14 +304,14 @@ function isText(buffer: Buffer, header: string | null) {
   return false;
 }
 
-function isMetadata(value: unknown, depth = 0): boolean {
+function isMetadata(value: unknown, depth = 0, prompt = false): boolean {
   // A deeply wrapped response cannot safely be skipped as metadata.
   if (depth > 8) return false;
   // Custom nodes export optional settings directly. A bare false differs from {"success":false}.
   if (value === null || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value) && !isFailureHeading(String(value));
   return (Array.isArray(value) ? value : [value]).every(entry => {
-    if (typeof entry === 'string') return !entry.trim() || isDocumentText(entry.trim());
+    if (typeof entry === 'string') return !entry.trim() || isDocumentText(entry.trim(), prompt);
     if (entry?.success === false || entry?.ok === false) return false;
     // FastAPI uses a list of field diagnostics instead of a single error string.
     if (Array.isArray(entry?.detail) && entry.detail.some((issue: unknown) =>
@@ -625,10 +625,7 @@ function isDocumentSidecar(buffer: Buffer, header: string | null, item: ComfyHis
         return text.startsWith('"') || Number.isFinite(JSON.parse(text));
       }
     }
-    const validJson = (value: unknown) => {
-      if (prompt && typeof value === 'string') return !value.trim() || isDocumentText(value.trim(), true);
-      return isJsonStreamNumber(name, value) ?? isMetadata(value);
-    };
+    const validJson = (value: unknown) => isJsonStreamNumber(name, value) ?? isMetadata(value, 0, prompt);
     if (generic && !json && /^(?:WEBVTT\b|\d+[\r\n]|\d{2,}:)/.test(text) && text.includes('-->')) return isSubtitleDocument(text);
     if (!json && ((prompt && (generic || plain)) || (plain && text.startsWith('[')))) {
       // Quoted dialogue and weighted prompts can start like JSON. Keep actual

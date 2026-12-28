@@ -51,8 +51,9 @@ function isDownloadFailure(line: string) {
 // Keep the match narrow so titles like "Missing the last train" remain prose.
 export function isHttpErrorDetail(detail: string) {
   return /^(?:missing(?: (?:file|clip|output|video|resource))?|expired|unavailable|denied)$/i.test(detail)
-    || /^(?:version mismatch|(?:file|clip|output|video|resource) (?:already exists|no longer available|expired|deleted))$/i.test(detail)
-    || /^(?:retry[- ]after\b|request[- ]id[:=]|https?:\/\/|\/)/i.test(detail);
+    || /^version mismatch\b/i.test(detail)
+    || /^(?:the )?(?:file|clip|output|video|resource) (?:already exists|does not exist|(?:(?:is|was|has been) )?(?:not found|no longer available|expired|deleted))\b/i.test(detail)
+    || /^(?:retry[- ]after\b|request[- ]id[:=]|["']?(?:https?:\/\/|(?:[a-z]:|\.{1,2})?[\\/]))/i.test(detail);
 }
 
 // HTTP clients can include a URL in the diagnostic. Check the structured
