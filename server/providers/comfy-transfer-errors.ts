@@ -49,18 +49,26 @@ function isDownloadFailure(line: string) {
 
 // Details that only indicate a failure when attached to an HTTP error.
 // Keep the match narrow so titles like "Missing the last train" remain prose.
-export function isHttpErrorDetail(detail: string, unnumbered: boolean) {
-  if (/^(?:missing(?: (?:file|clip|output|video|resource))?|expired|unavailable|denied)$/i.test(detail)
-    || /^(?:retry[- ]after\b|request[- ]id[:=]|https?:\/\/|\/)/i.test(detail)) return true;
-  // Only Conflict: and Gone: need the broader checks for diagnostics with
-  // trailing filenames. Numbered captions can quote these phrases as prose.
-  if (!unnumbered) return false;
-  detail = detail.replace(/\s+/g, ' ');
-  return /^version mismatch\b/i.test(detail)
-    || /^missing (?:file|clip|output|video|resource)\b/i.test(detail)
-    || /^file (?:["'][^"']+["']|\S+) (?:already )?exists\b/i.test(detail)
-    || /^(?:the )?(?:file|clip|output|video|resource) (?:(?:already )?exists|does not exist|(?:(?:is|was|has been) )?(?:not found|no longer available|expired|deleted))\b/i.test(detail)
-    || /^["']?(?:https?:\/\/|(?:[a-z]:|\.{1,2})?[\\/])/i.test(detail);
+export function isHttpErrorDetail(detail: string) {
+  return /^(?:missing(?: (?:file|clip|output|video|resource))?|expired|unavailable|denied)$/i.test(detail)
+    || /^(?:retry[- ]after\b|request[- ]id[:=]|https?:\/\/|\/)/i.test(detail);
+}
+
+// Skipping a failed download shifts every later clip. Only admit simple
+// single-line scene descriptions, never a heading followed by arbitrary detail.
+export function isScenePrompt(text: string) {
+  const title = /^(?:Conflict|Gone):[ \t]+(\S.*)$/i.exec(text);
+  if (!title) return false;
+  const detail = title[1];
+  // Require a phrase introduced by an article or a count. Exclude paths,
+  // codes, nested headings and other structured details before reading words.
+  if (!/^["']?(?:a|an|the|one|two|three|four|five|six|seven|eight|nine|ten) +\p{L}/iu.test(detail)) return false;
+  if (!/^[\p{L}\p{M} "'’-]+[.!?]?$/u.test(detail) || isTransferFailure(detail)) return false;
+  // A status sentence ("the operation was aborted") or a technical subject
+  // ("the download link expired") is ambiguous even without an error code.
+  if (/\b(?:is|are|was|were|has|have|had|been|cannot|could|must|not|no longer)\b/i.test(detail)) return false;
+  if (/\b(?:files?|paths?|director(?:y|ies)|resources?|outputs?|downloads?|urls?|links?|tokens?|requests?|responses?|versions?|server|http|errors?|operations?)\b/i.test(detail)) return false;
+  return !/\b(?:failed|failure|expired|denied|missing|unavailable|deleted|removed|exists?|invalid|conflict|mismatch|timed out|aborted|cancell?ed)\b/i.test(detail);
 }
 
 // HTTP clients can include a URL in the diagnostic. Check the structured
